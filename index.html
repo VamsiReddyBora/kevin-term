@@ -10,8 +10,9 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
   <link rel="apple-touch-icon" href="icon-192.png">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/css/xterm.min.css">
   <style>
-    * { box-sizing: border-box; margin: 0; padding: 0; }
+    * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
     html, body {
       width: 100%; height: 100%;
       background: #000000; color: #f4f4f5;
@@ -23,55 +24,87 @@
       display: flex; flex-direction: column;
       align-items: center; justify-content: center;
     }
-    #frame {
-      width: 100%; height: 100dvh;
-      border: 0; display: none; background: #000;
+    #shell {
+      position: fixed; left: 0; top: 0; width: 100%; height: 100dvh;
+      display: none; flex-direction: column; background: #000000;
     }
+    #topbar {
+      height: 36px; flex-shrink: 0;
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 0 10px;
+      background: #09090b; border-bottom: 1px solid #18181b;
+      font-size: 12px;
+    }
+    .tb-left { display: flex; align-items: center; gap: 7px; color: #a1a1aa; }
+    .tb-dot { width: 8px; height: 8px; border-radius: 50%; background: #f59e0b; }
+    .tb-dot.ok { background: #22c55e; }
+    .tb-dot.err { background: #ef4444; }
+    .tb-actions { display: flex; align-items: center; gap: 6px; }
+    .tb-btn {
+      background: #18181b; color: #e4e4e7; border: 1px solid #27272a;
+      border-radius: 6px; padding: 4px 8px; font-size: 11px; font-weight: 600;
+      cursor: pointer; width: auto;
+    }
+    .tb-btn:active { background: #27272a; }
+    #term-wrap {
+      flex: 1 1 auto; min-height: 0; width: 100%;
+      padding: 4px 4px 0 4px; background: #000000;
+    }
+    #keys-bar {
+      flex-shrink: 0;
+      background: #09090b; border-top: 1px solid #18181b;
+      padding: 5px 6px calc(5px + env(safe-area-inset-bottom, 0px)) 6px;
+      display: flex; flex-direction: column; gap: 5px;
+      user-select: none;
+    }
+    .key-row {
+      display: flex; gap: 5px; overflow-x: auto; scrollbar-width: none;
+    }
+    .key-row::-webkit-scrollbar { display: none; }
+    .kbtn {
+      flex: 1 0 auto; min-width: 40px; height: 34px;
+      background: #18181b; color: #f4f4f5;
+      border: 1px solid #27272a; border-radius: 7px;
+      font-size: 12px; font-weight: 600; font-family: ui-monospace, monospace;
+      display: flex; align-items: center; justify-content: center;
+      padding: 0 9px; cursor: pointer;
+    }
+    .kbtn:active { background: #3f3f46; }
+    .kbtn.active { background: #0284c7; border-color: #38bdf8; color: #ffffff; }
+    .kbtn.sym { color: #38bdf8; min-width: 36px; }
     .card {
       width: min(92vw, 380px);
-      background: #09090b;
-      border: 1px solid #27272a;
-      border-radius: 16px;
-      padding: 24px;
-      display: flex; flex-direction: column; gap: 14px;
+      background: #09090b; border: 1px solid #27272a; border-radius: 16px;
+      padding: 24px; display: flex; flex-direction: column; gap: 14px;
     }
     h1 { font-size: 18px; font-weight: 600; color: #fff; }
     p { font-size: 13px; color: #a1a1aa; line-height: 1.45; }
     input {
       width: 100%; padding: 11px 12px;
       background: #18181b; border: 1px solid #27272a;
-      border-radius: 10px; color: #fff; font-size: 14px;
-      outline: none;
+      border-radius: 10px; color: #fff; font-size: 14px; outline: none;
     }
     input:focus { border-color: #38bdf8; }
-    button {
+    .primary-btn {
       width: 100%; padding: 12px;
       background: #ffffff; color: #000000;
       border: 0; border-radius: 10px;
       font-size: 14px; font-weight: 600; cursor: pointer;
     }
-    .btn-ghost {
-      background: #18181b; color: #e4e4e7; border: 1px solid #27272a;
+    .ghost-btn {
+      width: 100%; padding: 12px;
+      background: #18181b; color: #e4e4e7;
+      border: 1px solid #27272a; border-radius: 10px;
+      font-size: 14px; font-weight: 600; cursor: pointer;
     }
-    .status {
-      display: flex; align-items: center; gap: 10px;
-      font-size: 14px; color: #a1a1aa;
-    }
+    .status { display: flex; align-items: center; gap: 10px; font-size: 14px; color: #a1a1aa; }
     .dot {
-      width: 10px; height: 10px; border-radius: 50%;
-      background: #38bdf8;
+      width: 10px; height: 10px; border-radius: 50%; background: #38bdf8;
       animation: pulse 1.2s ease-in-out infinite;
     }
     @keyframes pulse {
       0%, 100% { opacity: 0.35; transform: scale(0.9); }
       50% { opacity: 1; transform: scale(1.15); }
-    }
-    #fab {
-      position: fixed; top: 8px; right: 10px; z-index: 9999;
-      background: rgba(24, 24, 27, 0.72); color: #a1a1aa;
-      border: 1px solid rgba(63, 63, 70, 0.6); border-radius: 999px;
-      padding: 4px 10px; font-size: 11px; width: auto;
-      backdrop-filter: blur(8px); display: none;
     }
   </style>
 </head>
@@ -83,18 +116,58 @@
       <p>Enter your private Gist ID and access key once. They are stored only on this device.</p>
       <input id="gist-in" placeholder="Gist ID" autocomplete="off">
       <input id="key-in" placeholder="Access Key" type="password" autocomplete="off">
-      <button id="save-btn">Connect</button>
+      <button id="save-btn" class="primary-btn">Connect</button>
     </div>
     <div id="err" class="card" style="display:none">
       <h1>Connection Unreachable</h1>
       <p id="err-msg">Could not reach your laptop terminal tunnel.</p>
-      <button id="retry-btn">Retry Connection</button>
-      <button id="reset-btn" class="btn-ghost">Reset Credentials</button>
+      <button id="retry-btn" class="primary-btn">Retry Connection</button>
+      <button id="reset-btn" class="ghost-btn">Reset Credentials</button>
     </div>
   </div>
-  <button id="fab" title="Reconnect">↻</button>
-  <iframe id="frame" allow="clipboard-read; clipboard-write"></iframe>
 
+  <div id="shell">
+    <div id="topbar">
+      <div class="tb-left"><span id="conn-dot" class="tb-dot"></span><span id="conn-label">Connecting…</span></div>
+      <div class="tb-actions">
+        <button id="font-dec" class="tb-btn">A-</button>
+        <button id="font-inc" class="tb-btn">A+</button>
+        <button id="paste-btn" class="tb-btn">Paste</button>
+        <button id="kb-btn" class="tb-btn">KB</button>
+        <button id="reconn-btn" class="tb-btn">↻</button>
+      </div>
+    </div>
+    <div id="term-wrap"></div>
+    <div id="keys-bar">
+      <div class="key-row">
+        <button class="kbtn" data-seq="\x1b">Esc</button>
+        <button class="kbtn" data-seq="\t">Tab</button>
+        <button id="mod-ctrl" class="kbtn">Ctrl</button>
+        <button id="mod-alt" class="kbtn">Alt</button>
+        <button class="kbtn" data-seq="\x1b[A">↑</button>
+        <button class="kbtn" data-seq="\x1b[B">↓</button>
+        <button class="kbtn" data-seq="\x1b[D">←</button>
+        <button class="kbtn" data-seq="\x1b[C">→</button>
+      </div>
+      <div class="key-row">
+        <button class="kbtn sym" data-seq="\x03">^C</button>
+        <button class="kbtn sym" data-seq="\x04">^D</button>
+        <button class="kbtn sym" data-seq="\x0c">^L</button>
+        <button class="kbtn sym" data-seq="/">/</button>
+        <button class="kbtn sym" data-seq="-">-</button>
+        <button class="kbtn sym" data-seq="|">|</button>
+        <button class="kbtn sym" data-seq="~">~</button>
+        <button class="kbtn" data-seq="\x1b[H">Home</button>
+        <button class="kbtn" data-seq="\x1b[F">End</button>
+        <button class="kbtn" data-seq="\x1b[5~">PgUp</button>
+        <button class="kbtn" data-seq="\x1b[6~">PgDn</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/lib/xterm.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.10.0/lib/addon-fit.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@xterm/addon-web-links@0.11.0/lib/addon-web-links.min.js"></script>
   <script>
     if ('serviceWorker' in navigator) {
       navigator.serviceWorker.register('sw.js').catch(() => {});
@@ -102,8 +175,8 @@
 
     const GIST_KEY = 'kevin_term_gist';
     const PATH_KEY = 'kevin_term_path';
+    const FONT_KEY = 'kevin_term_fontsize';
 
-    // Capture one-time setup from URL fragment (#id=...&k=...) without sending to server
     if (location.hash && location.hash.length > 1) {
       const params = new URLSearchParams(location.hash.slice(1));
       const gid = (params.get('id') || '').trim();
@@ -119,25 +192,166 @@
     const loadingEl = document.getElementById('loading');
     const setupEl = document.getElementById('setup');
     const errEl = document.getElementById('err');
-    const frameEl = document.getElementById('frame');
-    const fabEl = document.getElementById('fab');
+    const shellEl = document.getElementById('shell');
+    const termWrap = document.getElementById('term-wrap');
     const statusText = document.getElementById('status-text');
     const errMsg = document.getElementById('err-msg');
+    const connDot = document.getElementById('conn-dot');
+    const connLabel = document.getElementById('conn-label');
+    const ctrlBtn = document.getElementById('mod-ctrl');
+    const altBtn = document.getElementById('mod-alt');
+
+    const encoder = new TextEncoder();
+    let term = null;
+    let fitAddon = null;
+    let ws = null;
+    let ctrlActive = false;
+    let altActive = false;
+    let fontSize = parseInt(localStorage.getItem(FONT_KEY) || '13', 10);
+
+    function setConnState(state, text) {
+      connDot.className = 'tb-dot' + (state === 'ok' ? ' ok' : state === 'err' ? ' err' : '');
+      connLabel.textContent = text;
+    }
+
+    function sendInput(text) {
+      if (!ws || ws.readyState !== WebSocket.OPEN) return;
+      const bytes = encoder.encode(text);
+      const pkt = new Uint8Array(bytes.length + 1);
+      pkt[0] = 0x30; // '0'
+      pkt.set(bytes, 1);
+      ws.send(pkt);
+    }
+
+    function sendResize(cols, rows) {
+      if (!ws || ws.readyState !== WebSocket.OPEN) return;
+      const bytes = encoder.encode(JSON.stringify({ columns: cols, rows: rows }));
+      const pkt = new Uint8Array(bytes.length + 1);
+      pkt[0] = 0x31; // '1'
+      pkt.set(bytes, 1);
+      ws.send(pkt);
+    }
+
+    function clearMods() {
+      ctrlActive = false;
+      altActive = false;
+      ctrlBtn.classList.remove('active');
+      altBtn.classList.remove('active');
+    }
+
+    function applyModifiers(data) {
+      if (!ctrlActive && !altActive) return data;
+      let out = data;
+      if (ctrlActive && out.length === 1) {
+        const code = out.toUpperCase().charCodeAt(0);
+        if (code >= 64 && code <= 95) out = String.fromCharCode(code - 64);
+      }
+      if (altActive) {
+        out = '\x1b' + out;
+      }
+      clearMods();
+      return out;
+    }
+
+    function syncViewport() {
+      if (shellEl.style.display !== 'flex') return;
+      const vv = window.visualViewport;
+      if (vv) {
+        shellEl.style.height = vv.height + 'px';
+        shellEl.style.top = vv.offsetTop + 'px';
+      } else {
+        shellEl.style.height = window.innerHeight + 'px';
+        shellEl.style.top = '0px';
+      }
+      if (fitAddon && term) {
+        fitAddon.fit();
+        sendResize(term.cols, term.rows);
+      }
+    }
+
+    if (window.visualViewport) {
+      window.visualViewport.addEventListener('resize', syncViewport);
+      window.visualViewport.addEventListener('scroll', syncViewport);
+    }
+    window.addEventListener('resize', syncViewport);
+
+    function ensureTerminal() {
+      if (term) return;
+      term = new Terminal({
+        cursorBlink: true,
+        fontSize: fontSize,
+        fontFamily: 'ui-monospace, "Cascadia Code", Menlo, Consolas, monospace',
+        theme: { background: '#000000', foreground: '#f4f4f5', cursor: '#38bdf8' },
+        scrollback: 5000,
+      });
+      fitAddon = new FitAddon.FitAddon();
+      term.loadAddon(fitAddon);
+      term.loadAddon(new WebLinksAddon.WebLinksAddon());
+      term.open(termWrap);
+      term.onData((data) => sendInput(applyModifiers(data)));
+      term.onResize(({ cols, rows }) => sendResize(cols, rows));
+    }
+
+    // Extra keys bar
+    document.querySelectorAll('.kbtn[data-seq]').forEach((btn) => {
+      btn.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        const raw = btn.getAttribute('data-seq')
+          .replace(/\\x([0-9a-fA-F]{2})/g, (_, h) => String.fromCharCode(parseInt(h, 16)))
+          .replace(/\\t/g, '\t');
+        sendInput(applyModifiers(raw));
+        if (term) term.focus();
+      });
+    });
+
+    ctrlBtn.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      ctrlActive = !ctrlActive;
+      ctrlBtn.classList.toggle('active', ctrlActive);
+      if (term) term.focus();
+    });
+
+    altBtn.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      altActive = !altActive;
+      altBtn.classList.toggle('active', altActive);
+      if (term) term.focus();
+    });
+
+    document.getElementById('font-dec').onclick = () => {
+      fontSize = Math.max(9, fontSize - 1);
+      localStorage.setItem(FONT_KEY, String(fontSize));
+      if (term) { term.options.fontSize = fontSize; syncViewport(); term.focus(); }
+    };
+    document.getElementById('font-inc').onclick = () => {
+      fontSize = Math.min(22, fontSize + 1);
+      localStorage.setItem(FONT_KEY, String(fontSize));
+      if (term) { term.options.fontSize = fontSize; syncViewport(); term.focus(); }
+    };
+    document.getElementById('kb-btn').onclick = () => { if (term) term.focus(); };
+    document.getElementById('paste-btn').onclick = async () => {
+      try {
+        const txt = await navigator.clipboard.readText();
+        if (txt) sendInput(txt);
+      } catch {
+        const txt = prompt('Paste text:');
+        if (txt) sendInput(txt);
+      }
+      if (term) term.focus();
+    };
 
     function showSetup() {
+      shellEl.style.display = 'none';
       loadingEl.style.display = 'none';
       errEl.style.display = 'none';
-      frameEl.style.display = 'none';
-      fabEl.style.display = 'none';
       appEl.style.display = 'flex';
       setupEl.style.display = 'flex';
     }
 
     function showError(msg) {
+      shellEl.style.display = 'none';
       loadingEl.style.display = 'none';
       setupEl.style.display = 'none';
-      frameEl.style.display = 'none';
-      fabEl.style.display = 'none';
       appEl.style.display = 'flex';
       errMsg.textContent = msg;
       errEl.style.display = 'flex';
@@ -146,14 +360,12 @@
     async function connect() {
       const gid = (localStorage.getItem(GIST_KEY) || '').trim();
       const secretPath = (localStorage.getItem(PATH_KEY) || '').trim();
-      if (!gid || !secretPath) {
-        showSetup();
-        return;
-      }
+      if (!gid || !secretPath) { showSetup(); return; }
 
+      if (ws) { try { ws.close(); } catch {} ws = null; }
       setupEl.style.display = 'none';
       errEl.style.display = 'none';
-      frameEl.style.display = 'none';
+      shellEl.style.display = 'none';
       appEl.style.display = 'flex';
       loadingEl.style.display = 'flex';
       statusText.textContent = 'Resolving live tunnel…';
@@ -167,15 +379,39 @@
         const data = await resp.json();
         const file = data.files && data.files['kevin_ttyd.json'];
         if (!file || !file.content) throw new Error('kevin_ttyd.json not found in Gist');
-        const parsed = JSON.parse(file.content);
-        const baseUrl = (parsed.url || '').trim().replace(/\/+$/, '');
+        const baseUrl = (JSON.parse(file.content).url || '').trim().replace(/\/+$/, '');
         if (!baseUrl.startsWith('https://')) throw new Error('Invalid tunnel URL');
 
-        statusText.textContent = 'Opening terminal…';
-        frameEl.src = `${baseUrl}/${secretPath}/`;
         appEl.style.display = 'none';
-        frameEl.style.display = 'block';
-        fabEl.style.display = 'block';
+        shellEl.style.display = 'flex';
+        ensureTerminal();
+        syncViewport();
+        setConnState('wait', 'Connecting…');
+
+        const wsUrl = baseUrl.replace(/^https:\/\//, 'wss://') + '/' + secretPath + '/ws';
+        ws = new WebSocket(wsUrl, ['tty']);
+        ws.binaryType = 'arraybuffer';
+
+        ws.onopen = () => {
+          setConnState('ok', 'Connected');
+          syncViewport();
+          ws.send(JSON.stringify({ AuthToken: '', columns: term.cols, rows: term.rows }));
+          term.focus();
+        };
+
+        ws.onmessage = (ev) => {
+          if (!(ev.data instanceof ArrayBuffer)) return;
+          const view = new Uint8Array(ev.data);
+          if (view.length < 1) return;
+          if (view[0] === 0x30) {
+            term.write(view.subarray(1));
+          } else if (view[0] === 0x31) {
+            document.title = new TextDecoder().decode(view.subarray(1)) || 'Kevin Terminal';
+          }
+        };
+
+        ws.onclose = () => setConnState('err', 'Disconnected (tap ↻)');
+        ws.onerror = () => setConnState('err', 'Connection error');
       } catch (e) {
         showError(e && e.message ? e.message : 'Could not connect.');
       }
@@ -191,7 +427,7 @@
       }
     };
     document.getElementById('retry-btn').onclick = connect;
-    fabEl.onclick = connect;
+    document.getElementById('reconn-btn').onclick = connect;
     document.getElementById('reset-btn').onclick = () => {
       localStorage.removeItem(GIST_KEY);
       localStorage.removeItem(PATH_KEY);
