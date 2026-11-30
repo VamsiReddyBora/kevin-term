@@ -133,11 +133,16 @@
         <button id="font-dec" class="tb-btn">A-</button>
         <button id="font-inc" class="tb-btn">A+</button>
         <button id="paste-btn" class="tb-btn">Paste</button>
+        <button id="cmd-btn" class="tb-btn" title="Gboard / Quick Phrase Input">✎</button>
         <button id="kb-btn" class="tb-btn">KB</button>
         <button id="reconn-btn" class="tb-btn">↻</button>
       </div>
     </div>
     <div id="term-wrap"></div>
+    <div id="cmd-bar" style="display:none;flex-shrink:0;background:#09090b;border-top:1px solid #18181b;padding:6px;gap:6px;align-items:center;">
+      <input id="cmd-in" placeholder="Type with Gboard suggestions / quick phrases…" style="flex:1;padding:8px 10px;font-size:13px;border-radius:8px;">
+      <button id="cmd-send" class="tb-btn" style="padding:8px 12px;background:#ffffff;color:#000000;border:0;">Send</button>
+    </div>
     <div id="keys-bar">
       <div class="key-row">
         <button class="kbtn" data-seq="\x1b">Esc</button>
@@ -298,6 +303,17 @@
       term.loadAddon(fitAddon);
       term.loadAddon(new WebLinksAddon.WebLinksAddon());
       term.open(termWrap);
+      if (term.textarea) {
+        term.textarea.setAttribute('autocomplete', 'off');
+        term.textarea.setAttribute('autocorrect', 'off');
+        term.textarea.setAttribute('autocapitalize', 'none');
+        term.textarea.setAttribute('spellcheck', 'false');
+        term.textarea.setAttribute('data-gramm', 'false');
+        // Clear any leftover Gboard composing buffer after commit to avoid duplicate text
+        term.textarea.addEventListener('compositionend', () => {
+          setTimeout(() => { if (term && term.textarea) term.textarea.value = ''; }, 0);
+        });
+      }
       term.onData((data) => sendInput(applyModifiers(data)));
       term.onResize(({ cols, rows }) => sendResize(cols, rows));
     }
@@ -338,6 +354,30 @@
       if (term) { term.options.fontSize = fontSize; syncViewport(); term.focus(); }
     };
     document.getElementById('kb-btn').onclick = () => { if (term) term.focus(); };
+    const cmdBar = document.getElementById('cmd-bar');
+    const cmdIn = document.getElementById('cmd-in');
+    document.getElementById('cmd-btn').onclick = () => {
+      const open = cmdBar.style.display === 'none';
+      cmdBar.style.display = open ? 'flex' : 'none';
+      syncViewport();
+      if (open) cmdIn.focus(); else if (term) term.focus();
+    };
+    function submitCmdInput(withEnter) {
+      const val = cmdIn.value;
+      if (val) {
+        sendInput(val + (withEnter ? '\r' : ''));
+        cmdIn.value = '';
+      } else if (withEnter) {
+        sendInput('\r');
+      }
+    }
+    document.getElementById('cmd-send').onclick = () => submitCmdInput(false);
+    cmdIn.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        submitCmdInput(true);
+      }
+    });
     document.getElementById('paste-btn').onclick = async () => {
       try {
         const txt = await navigator.clipboard.readText();
