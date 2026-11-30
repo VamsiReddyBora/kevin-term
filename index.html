@@ -300,14 +300,15 @@
       term.open(termWrap);
       if (term.textarea) {
         const ta = term.textarea;
-        ta.setAttribute('autocomplete', 'off');
-        ta.setAttribute('autocorrect', 'off');
+        ta.setAttribute('autocomplete', 'on');
+        ta.setAttribute('autocorrect', 'on');
         ta.setAttribute('autocapitalize', 'none');
         ta.setAttribute('spellcheck', 'false');
-        ta.setAttribute('data-gramm', 'false');
+        ta.setAttribute('inputmode', 'text');
+        ta.removeAttribute('data-gramm');
 
         // Intercept Gboard IME composition before xterm.js CompositionHelper
-        // so tapping suggestions or quick phrases never duplicates prior text.
+        // so suggestion bar stays visible without duplicating prior text.
         ta.addEventListener('compositionstart', (e) => {
           e.stopImmediatePropagation();
         }, true);
