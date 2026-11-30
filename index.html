@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#000000">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black">
+  <title>Kevin Terminal</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
+  <link rel="apple-touch-icon" href="icon-192.png">
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%; height: 100%;
+      background: #000000; color: #f4f4f5;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      overflow: hidden;
+    }
+    #app {
+      width: 100%; height: 100dvh;
+      display: flex; flex-direction: column;
+      align-items: center; justify-content: center;
+    }
+    #frame {
+      width: 100%; height: 100dvh;
+      border: 0; display: none; background: #000;
+    }
+    .card {
+      width: min(92vw, 380px);
+      background: #09090b;
+      border: 1px solid #27272a;
+      border-radius: 16px;
+      padding: 24px;
+      display: flex; flex-direction: column; gap: 14px;
+    }
+    h1 { font-size: 18px; font-weight: 600; color: #fff; }
+    p { font-size: 13px; color: #a1a1aa; line-height: 1.45; }
+    input {
+      width: 100%; padding: 11px 12px;
+      background: #18181b; border: 1px solid #27272a;
+      border-radius: 10px; color: #fff; font-size: 14px;
+      outline: none;
+    }
+    input:focus { border-color: #38bdf8; }
+    button {
+      width: 100%; padding: 12px;
+      background: #ffffff; color: #000000;
+      border: 0; border-radius: 10px;
+      font-size: 14px; font-weight: 600; cursor: pointer;
+    }
+    .btn-ghost {
+      background: #18181b; color: #e4e4e7; border: 1px solid #27272a;
+    }
+    .status {
+      display: flex; align-items: center; gap: 10px;
+      font-size: 14px; color: #a1a1aa;
+    }
+    .dot {
+      width: 10px; height: 10px; border-radius: 50%;
+      background: #38bdf8;
+      animation: pulse 1.2s ease-in-out infinite;
+    }
+    @keyframes pulse {
+      0%, 100% { opacity: 0.35; transform: scale(0.9); }
+      50% { opacity: 1; transform: scale(1.15); }
+    }
+    #fab {
+      position: fixed; top: 8px; right: 10px; z-index: 9999;
+      background: rgba(24, 24, 27, 0.72); color: #a1a1aa;
+      border: 1px solid rgba(63, 63, 70, 0.6); border-radius: 999px;
+      padding: 4px 10px; font-size: 11px; width: auto;
+      backdrop-filter: blur(8px); display: none;
+    }
+  </style>
+</head>
+<body>
+  <div id="app">
+    <div id="loading" class="status"><span class="dot"></span><span id="status-text">Connecting to Kevin Terminal…</span></div>
+    <div id="setup" class="card" style="display:none">
+      <h1>Kevin Terminal</h1>
+      <p>Enter your private Gist ID and access key once. They are stored only on this device.</p>
+      <input id="gist-in" placeholder="Gist ID" autocomplete="off">
+      <input id="key-in" placeholder="Access Key" type="password" autocomplete="off">
+      <button id="save-btn">Connect</button>
+    </div>
+    <div id="err" class="card" style="display:none">
+      <h1>Connection Unreachable</h1>
+      <p id="err-msg">Could not reach your laptop terminal tunnel.</p>
+      <button id="retry-btn">Retry Connection</button>
+      <button id="reset-btn" class="btn-ghost">Reset Credentials</button>
+    </div>
+  </div>
+  <button id="fab" title="Reconnect">↻</button>
+  <iframe id="frame" allow="clipboard-read; clipboard-write"></iframe>
+
+  <script>
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('sw.js').catch(() => {});
+    }
+
+    const GIST_KEY = 'kevin_term_gist';
+    const PATH_KEY = 'kevin_term_path';
+
+    // Capture one-time setup from URL fragment (#id=...&k=...) without sending to server
+    if (location.hash && location.hash.length > 1) {
+      const params = new URLSearchParams(location.hash.slice(1));
+      const gid = (params.get('id') || '').trim();
+      const k = (params.get('k') || '').trim().replace(/^\/+|\/+$/g, '');
+      if (gid && k) {
+        localStorage.setItem(GIST_KEY, gid);
+        localStorage.setItem(PATH_KEY, k);
+      }
+      history.replaceState(null, '', location.pathname);
+    }
+
+    const appEl = document.getElementById('app');
+    const loadingEl = document.getElementById('loading');
+    const setupEl = document.getElementById('setup');
+    const errEl = document.getElementById('err');
+    const frameEl = document.getElementById('frame');
+    const fabEl = document.getElementById('fab');
+    const statusText = document.getElementById('status-text');
+    const errMsg = document.getElementById('err-msg');
+
+    function showSetup() {
+      loadingEl.style.display = 'none';
+      errEl.style.display = 'none';
+      frameEl.style.display = 'none';
+      fabEl.style.display = 'none';
+      appEl.style.display = 'flex';
+      setupEl.style.display = 'flex';
+    }
+
+    function showError(msg) {
+      loadingEl.style.display = 'none';
+      setupEl.style.display = 'none';
+      frameEl.style.display = 'none';
+      fabEl.style.display = 'none';
+      appEl.style.display = 'flex';
+      errMsg.textContent = msg;
+      errEl.style.display = 'flex';
+    }
+
+    async function connect() {
+      const gid = (localStorage.getItem(GIST_KEY) || '').trim();
+      const secretPath = (localStorage.getItem(PATH_KEY) || '').trim();
+      if (!gid || !secretPath) {
+        showSetup();
+        return;
+      }
+
+      setupEl.style.display = 'none';
+      errEl.style.display = 'none';
+      frameEl.style.display = 'none';
+      appEl.style.display = 'flex';
+      loadingEl.style.display = 'flex';
+      statusText.textContent = 'Resolving live tunnel…';
+
+      try {
+        const resp = await fetch(`https://api.github.com/gists/${encodeURIComponent(gid)}`, {
+          headers: { 'Accept': 'application/vnd.github+json' },
+          cache: 'no-store'
+        });
+        if (!resp.ok) throw new Error(`Gist lookup failed (${resp.status})`);
+        const data = await resp.json();
+        const file = data.files && data.files['kevin_ttyd.json'];
+        if (!file || !file.content) throw new Error('kevin_ttyd.json not found in Gist');
+        const parsed = JSON.parse(file.content);
+        const baseUrl = (parsed.url || '').trim().replace(/\/+$/, '');
+        if (!baseUrl.startsWith('https://')) throw new Error('Invalid tunnel URL');
+
+        statusText.textContent = 'Opening terminal…';
+        frameEl.src = `${baseUrl}/${secretPath}/`;
+        appEl.style.display = 'none';
+        frameEl.style.display = 'block';
+        fabEl.style.display = 'block';
+      } catch (e) {
+        showError(e && e.message ? e.message : 'Could not connect.');
+      }
+    }
+
+    document.getElementById('save-btn').onclick = () => {
+      const gid = document.getElementById('gist-in').value.trim();
+      const k = document.getElementById('key-in').value.trim().replace(/^\/+|\/+$/g, '');
+      if (gid && k) {
+        localStorage.setItem(GIST_KEY, gid);
+        localStorage.setItem(PATH_KEY, k);
+        connect();
+      }
+    };
+    document.getElementById('retry-btn').onclick = connect;
+    fabEl.onclick = connect;
+    document.getElementById('reset-btn').onclick = () => {
+      localStorage.removeItem(GIST_KEY);
+      localStorage.removeItem(PATH_KEY);
+      showSetup();
+    };
+
+    connect();
+  </script>
+</body>
+</html>
