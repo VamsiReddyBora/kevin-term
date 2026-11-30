@@ -304,15 +304,33 @@
       term.loadAddon(new WebLinksAddon.WebLinksAddon());
       term.open(termWrap);
       if (term.textarea) {
-        term.textarea.setAttribute('autocomplete', 'off');
-        term.textarea.setAttribute('autocorrect', 'off');
-        term.textarea.setAttribute('autocapitalize', 'none');
-        term.textarea.setAttribute('spellcheck', 'false');
-        term.textarea.setAttribute('data-gramm', 'false');
-        // Clear any leftover Gboard composing buffer after commit to avoid duplicate text
-        term.textarea.addEventListener('compositionend', () => {
-          setTimeout(() => { if (term && term.textarea) term.textarea.value = ''; }, 0);
-        });
+        const ta = term.textarea;
+        ta.setAttribute('autocomplete', 'off');
+        ta.setAttribute('autocorrect', 'off');
+        ta.setAttribute('autocapitalize', 'none');
+        ta.setAttribute('spellcheck', 'false');
+        ta.setAttribute('data-gramm', 'false');
+
+        // Intercept Gboard IME composition before xterm.js CompositionHelper
+        // so tapping suggestions or quick phrases never duplicates prior text.
+        ta.addEventListener('compositionstart', (e) => {
+          e.stopImmediatePropagation();
+        }, true);
+        ta.addEventListener('compositionupdate', (e) => {
+          e.stopImmediatePropagation();
+        }, true);
+        ta.addEventListener('compositionend', (e) => {
+          e.stopImmediatePropagation();
+          if (e.data) sendInput(applyModifiers(e.data));
+          ta.value = '';
+        }, true);
+        ta.addEventListener('input', (e) => {
+          if (e.isComposing) {
+            e.stopImmediatePropagation();
+            return;
+          }
+          setTimeout(() => { if (ta) ta.value = ''; }, 0);
+        }, true);
       }
       term.onData((data) => sendInput(applyModifiers(data)));
       term.onResize(({ cols, rows }) => sendResize(cols, rows));
