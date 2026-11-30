@@ -121,7 +121,7 @@
     <div id="err" class="card" style="display:none">
       <h1>Connection Unreachable</h1>
       <p id="err-msg">Could not reach your laptop terminal tunnel.</p>
-      <button id="retry-btn" class="primary-btn">Retry Connection</button>
+      <button id="retry-btn" class="primary-btn">Retry Now</button>
       <button id="reset-btn" class="ghost-btn">Reset Credentials</button>
     </div>
   </div>
@@ -176,6 +176,7 @@
     const GIST_KEY = 'kevin_term_gist';
     const PATH_KEY = 'kevin_term_path';
     const FONT_KEY = 'kevin_term_fontsize';
+    const CACHED_URL_KEY = 'kevin_term_last_url';
 
     if (location.hash && location.hash.length > 1) {
       const params = new URLSearchParams(location.hash.slice(1));
@@ -208,6 +209,12 @@
     let ctrlActive = false;
     let altActive = false;
     let fontSize = parseInt(localStorage.getItem(FONT_KEY) || '13', 10);
+    let cachedBaseUrl = localStorage.getItem(CACHED_URL_KEY) || '';
+    let reconnectTimer = null;
+    let keepaliveTimer = null;
+    let retryCount = 0;
+    let connecting = false;
+    let manualClose = false;
 
     function setConnState(state, text) {
       connDot.className = 'tb-dot' + (state === 'ok' ? ' ok' : state === 'err' ? ' err' : '');
@@ -218,7 +225,7 @@
       if (!ws || ws.readyState !== WebSocket.OPEN) return;
       const bytes = encoder.encode(text);
       const pkt = new Uint8Array(bytes.length + 1);
-      pkt[0] = 0x30; // '0'
+      pkt[0] = 0x30;
       pkt.set(bytes, 1);
       ws.send(pkt);
     }
@@ -227,9 +234,14 @@
       if (!ws || ws.readyState !== WebSocket.OPEN) return;
       const bytes = encoder.encode(JSON.stringify({ columns: cols, rows: rows }));
       const pkt = new Uint8Array(bytes.length + 1);
-      pkt[0] = 0x31; // '1'
+      pkt[0] = 0x31;
       pkt.set(bytes, 1);
       ws.send(pkt);
+    }
+
+    function clearTimers() {
+      if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
+      if (keepaliveTimer) { clearInterval(keepaliveTimer); keepaliveTimer = null; }
     }
 
     function clearMods() {
@@ -246,9 +258,7 @@
         const code = out.toUpperCase().charCodeAt(0);
         if (code >= 64 && code <= 95) out = String.fromCharCode(code - 64);
       }
-      if (altActive) {
-        out = '\x1b' + out;
-      }
+      if (altActive) out = '\x1b' + out;
       clearMods();
       return out;
     }
@@ -292,7 +302,6 @@
       term.onResize(({ cols, rows }) => sendResize(cols, rows));
     }
 
-    // Extra keys bar
     document.querySelectorAll('.kbtn[data-seq]').forEach((btn) => {
       btn.addEventListener('pointerdown', (e) => {
         e.preventDefault();
@@ -341,6 +350,7 @@
     };
 
     function showSetup() {
+      clearTimers();
       shellEl.style.display = 'none';
       loadingEl.style.display = 'none';
       errEl.style.display = 'none';
@@ -348,39 +358,57 @@
       setupEl.style.display = 'flex';
     }
 
-    function showError(msg) {
-      shellEl.style.display = 'none';
-      loadingEl.style.display = 'none';
-      setupEl.style.display = 'none';
-      appEl.style.display = 'flex';
-      errMsg.textContent = msg;
-      errEl.style.display = 'flex';
+    async function resolveTunnelUrl(gid) {
+      const resp = await fetch(`https://api.github.com/gists/${encodeURIComponent(gid)}`, {
+        headers: { 'Accept': 'application/vnd.github+json' },
+        cache: 'no-store'
+      });
+      if (!resp.ok) throw new Error(`Gist lookup failed (${resp.status})`);
+      const data = await resp.json();
+      const file = data.files && data.files['kevin_ttyd.json'];
+      if (!file || !file.content) throw new Error('kevin_ttyd.json not found in Gist');
+      const baseUrl = (JSON.parse(file.content).url || '').trim().replace(/\/+$/, '');
+      if (!baseUrl.startsWith('https://')) throw new Error('Invalid tunnel URL');
+      cachedBaseUrl = baseUrl;
+      localStorage.setItem(CACHED_URL_KEY, baseUrl);
+      return baseUrl;
     }
 
-    async function connect() {
+    function scheduleReconnect(forceGistRefresh) {
+      if (manualClose || reconnectTimer) return;
+      const delayMs = Math.min(10000, 1000 * Math.pow(2, Math.min(retryCount, 3)));
+      retryCount += 1;
+      setConnState('wait', `Reconnecting in ${Math.round(delayMs / 1000)}s…`);
+      reconnectTimer = setTimeout(() => {
+        reconnectTimer = null;
+        connect(forceGistRefresh || retryCount >= 2);
+      }, delayMs);
+    }
+
+    async function connect(forceRefresh = false) {
+      if (connecting) return;
       const gid = (localStorage.getItem(GIST_KEY) || '').trim();
       const secretPath = (localStorage.getItem(PATH_KEY) || '').trim();
       if (!gid || !secretPath) { showSetup(); return; }
 
+      connecting = true;
+      manualClose = false;
+      clearTimers();
       if (ws) { try { ws.close(); } catch {} ws = null; }
-      setupEl.style.display = 'none';
-      errEl.style.display = 'none';
-      shellEl.style.display = 'none';
-      appEl.style.display = 'flex';
-      loadingEl.style.display = 'flex';
-      statusText.textContent = 'Resolving live tunnel…';
+
+      if (!term) {
+        setupEl.style.display = 'none';
+        errEl.style.display = 'none';
+        shellEl.style.display = 'none';
+        appEl.style.display = 'flex';
+        loadingEl.style.display = 'flex';
+        statusText.textContent = 'Resolving live tunnel…';
+      } else {
+        setConnState('wait', 'Reconnecting…');
+      }
 
       try {
-        const resp = await fetch(`https://api.github.com/gists/${encodeURIComponent(gid)}`, {
-          headers: { 'Accept': 'application/vnd.github+json' },
-          cache: 'no-store'
-        });
-        if (!resp.ok) throw new Error(`Gist lookup failed (${resp.status})`);
-        const data = await resp.json();
-        const file = data.files && data.files['kevin_ttyd.json'];
-        if (!file || !file.content) throw new Error('kevin_ttyd.json not found in Gist');
-        const baseUrl = (JSON.parse(file.content).url || '').trim().replace(/\/+$/, '');
-        if (!baseUrl.startsWith('https://')) throw new Error('Invalid tunnel URL');
+        const baseUrl = (!forceRefresh && cachedBaseUrl) ? cachedBaseUrl : await resolveTunnelUrl(gid);
 
         appEl.style.display = 'none';
         shellEl.style.display = 'flex';
@@ -389,18 +417,27 @@
         setConnState('wait', 'Connecting…');
 
         const wsUrl = baseUrl.replace(/^https:\/\//, 'wss://') + '/' + secretPath + '/ws';
-        ws = new WebSocket(wsUrl, ['tty']);
-        ws.binaryType = 'arraybuffer';
+        const sock = new WebSocket(wsUrl, ['tty']);
+        sock.binaryType = 'arraybuffer';
+        ws = sock;
 
-        ws.onopen = () => {
+        sock.onopen = () => {
+          if (ws !== sock) return;
+          connecting = false;
+          retryCount = 0;
           setConnState('ok', 'Connected');
           syncViewport();
-          ws.send(JSON.stringify({ AuthToken: '', columns: term.cols, rows: term.rows }));
+          sock.send(JSON.stringify({ AuthToken: '', columns: term.cols, rows: term.rows }));
+          keepaliveTimer = setInterval(() => {
+            if (ws === sock && sock.readyState === WebSocket.OPEN && term) {
+              sendResize(term.cols, term.rows);
+            }
+          }, 25000);
           term.focus();
         };
 
-        ws.onmessage = (ev) => {
-          if (!(ev.data instanceof ArrayBuffer)) return;
+        sock.onmessage = (ev) => {
+          if (ws !== sock || !(ev.data instanceof ArrayBuffer)) return;
           const view = new Uint8Array(ev.data);
           if (view.length < 1) return;
           if (view[0] === 0x30) {
@@ -410,12 +447,45 @@
           }
         };
 
-        ws.onclose = () => setConnState('err', 'Disconnected (tap ↻)');
-        ws.onerror = () => setConnState('err', 'Connection error');
+        sock.onclose = () => {
+          if (ws !== sock) return;
+          connecting = false;
+          clearTimers();
+          scheduleReconnect(retryCount >= 1);
+        };
+
+        sock.onerror = () => {
+          if (ws !== sock) return;
+          connecting = false;
+        };
       } catch (e) {
-        showError(e && e.message ? e.message : 'Could not connect.');
+        connecting = false;
+        if (!term) {
+          loadingEl.style.display = 'none';
+          setupEl.style.display = 'none';
+          appEl.style.display = 'flex';
+          errMsg.textContent = e && e.message ? e.message : 'Could not connect.';
+          errEl.style.display = 'flex';
+        }
+        scheduleReconnect(true);
       }
     }
+
+    // Reconnect immediately on phone wake-up or network recovery
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible' && (!ws || ws.readyState !== WebSocket.OPEN)) {
+        retryCount = 0;
+        clearTimers();
+        connect(false);
+      }
+    });
+    window.addEventListener('online', () => {
+      if (!ws || ws.readyState !== WebSocket.OPEN) {
+        retryCount = 0;
+        clearTimers();
+        connect(false);
+      }
+    });
 
     document.getElementById('save-btn').onclick = () => {
       const gid = document.getElementById('gist-in').value.trim();
@@ -423,18 +493,22 @@
       if (gid && k) {
         localStorage.setItem(GIST_KEY, gid);
         localStorage.setItem(PATH_KEY, k);
-        connect();
+        connect(true);
       }
     };
-    document.getElementById('retry-btn').onclick = connect;
-    document.getElementById('reconn-btn').onclick = connect;
+    document.getElementById('retry-btn').onclick = () => { retryCount = 0; connect(true); };
+    document.getElementById('reconn-btn').onclick = () => { retryCount = 0; connect(true); };
     document.getElementById('reset-btn').onclick = () => {
+      manualClose = true;
+      if (ws) try { ws.close(); } catch {}
       localStorage.removeItem(GIST_KEY);
       localStorage.removeItem(PATH_KEY);
+      localStorage.removeItem(CACHED_URL_KEY);
+      cachedBaseUrl = '';
       showSetup();
     };
 
-    connect();
+    connect(true);
   </script>
 </body>
 </html>
